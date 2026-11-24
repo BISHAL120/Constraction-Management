@@ -1,14 +1,13 @@
-"use client"
-
 import { PageHeader } from "@/features/shared/page-header"
-import { InstallmentPlan } from "@/features/sales/installment-plan"
-import { installmentPlansData } from "@/constants/sales"
+import { PageShell, SubNav } from "@/features/commercial/ui"
+import { InstallmentPlanView } from "@/features/sales/installment-plan"
 
-export default function InstallmentsPage() {
+export default function Page() {
   return (
-    <div className="flex flex-1 flex-col gap-6 p-6">
-      <PageHeader title="Installments" description="Payment plan tracking and collection management" />
-      <InstallmentPlan installments={installmentPlansData} />
-    </div>
+    <PageShell>
+      <PageHeader title="Installments" description="Payment schedules, collections and overdue tracking" />
+      <SubNav links={[{ href: "/sales", label: "Pipeline" }, { href: "/sales/bookings", label: "Bookings" }, { href: "/sales/installments", label: "Installments" }]} />
+      <InstallmentPlanView />
+    </PageShell>
   )
 }

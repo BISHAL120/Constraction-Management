@@ -1,16 +1,13 @@
-"use client"
-
 import { PageHeader } from "@/features/shared/page-header"
-import { SalesOverview } from "@/features/sales/sales-overview"
-import { BookingList } from "@/features/sales/booking-list"
-import { bookingsData } from "@/constants/sales"
+import { PageShell, SubNav } from "@/features/commercial/ui"
+import { SalesHub } from "@/features/sales/sales-hub"
 
-export default function SalesPage() {
+export default function Page() {
   return (
-    <div className="flex flex-1 flex-col gap-6 p-6">
-      <PageHeader title="Sales" description="Unit bookings, sales tracking, and commission management" />
-      <SalesOverview bookings={bookingsData} />
-      <BookingList bookings={bookingsData} />
-    </div>
+    <PageShell>
+      <PageHeader title="Sales" description="Lead pipeline, forecast, agents and commission" />
+      <SubNav links={[{ href: "/sales", label: "Pipeline" }, { href: "/sales/bookings", label: "Bookings" }, { href: "/sales/installments", label: "Installments" }]} />
+      <SalesHub />
+    </PageShell>
   )
 }

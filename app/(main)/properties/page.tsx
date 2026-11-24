@@ -1,14 +1,12 @@
-"use client"
-
 import { PageHeader } from "@/features/shared/page-header"
 import { PropertyList } from "@/features/properties/property-list"
-import { propertiesData } from "@/constants/properties"
+import { PageShell } from "@/features/commercial/ui"
 
 export default function PropertiesPage() {
   return (
-    <div className="flex flex-1 flex-col gap-6 p-6">
-      <PageHeader title="Properties" description="Manage units, flats, and property assets" />
-      <PropertyList units={propertiesData} />
-    </div>
+    <PageShell>
+      <PageHeader title="Properties" description="Units, stacking plan, price list and facility maintenance" />
+      <PropertyList />
+    </PageShell>
   )
 }
