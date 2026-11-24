@@ -1,28 +1,23 @@
 "use client"
 
-import { Input } from "@/components/ui/input"
-import { SearchIcon } from "lucide-react"
+import { SearchField } from "@/components/base/search-field/search-field"
+import { cx } from "@/utils/cx"
 
 interface SearchInputProps {
   placeholder?: string
   value: string
   onChange: (value: string) => void
+  className?: string
 }
 
-export function SearchInput({
-  placeholder = "Search...",
-  value,
-  onChange,
-}: SearchInputProps) {
+export function SearchInput({ placeholder = "Search...", value, onChange, className }: SearchInputProps) {
   return (
-    <div className="relative w-full max-w-sm">
-      <SearchIcon className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-      <Input
-        placeholder={placeholder}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="pl-9"
-      />
-    </div>
+    <SearchField
+      aria-label={placeholder}
+      placeholder={placeholder}
+      value={value}
+      onChange={onChange}
+      className={cx("w-full sm:max-w-sm", className)}
+    />
   )
 }

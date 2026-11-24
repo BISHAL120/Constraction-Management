@@ -1,63 +1,59 @@
 "use client"
 
-import { MapPin, HardHat, Users, DollarSign, ClipboardCheck } from "lucide-react"
-import { cn } from "@/lib/utils"
-import type { ActivityItem } from "@/types/dashboard"
+import type { ComponentType } from "react"
+import Link from "next/link"
+import { formatDistance } from "date-fns"
+import {
+  RiBox3Line,
+  RiMapPin2Line,
+  RiMoneyDollarCircleLine,
+  RiTaskLine,
+  RiTeamLine,
+  RiToolsLine,
+} from "@remixicon/react"
+import { EmptyState } from "@/features/shared/empty-state"
+import { DashCard } from "./dash-card"
+import type { ActivityEntry, ActivityKind } from "./use-dashboard-data"
 
-const activityIcons = {
-  site: MapPin,
-  project: HardHat,
-  worker: Users,
-  payment: DollarSign,
-  task: ClipboardCheck,
+const ICONS: Record<ActivityKind, ComponentType<{ className?: string }>> = {
+  site: RiMapPin2Line,
+  project: RiToolsLine,
+  worker: RiTeamLine,
+  payment: RiMoneyDollarCircleLine,
+  task: RiTaskLine,
+  material: RiBox3Line,
 }
 
-const activityColors = {
-  site: "bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400",
-  project: "bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400",
-  worker: "bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400",
-  payment: "bg-purple-100 text-purple-600 dark:bg-purple-900/30 dark:text-purple-400",
-  task: "bg-rose-100 text-rose-600 dark:bg-rose-900/30 dark:text-rose-400",
-}
-
-function timeAgo(date: Date): string {
-  const diff = Date.now() - date.getTime()
-  const minutes = Math.floor(diff / 60000)
-  if (minutes < 60) return `S${minutes}m ago`
-  const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `S${hours}h ago`
-  const days = Math.floor(hours / 24)
-  return `${days}d ago`
-}
-
-interface RecentActivityProps {
-  activities: ActivityItem[]
-}
-
-export function RecentActivity({ activities }: RecentActivityProps) {
+export function RecentActivity({ activities, asOf }: { activities: ActivityEntry[]; asOf: Date }) {
   return (
-    <div className="rounded-xl border p-4">
-      <h3 className="mb-4 text-sm font-medium">Recent Activity</h3>
-      <div className="space-y-3">
-        {activities.map((activity) => {
-          const Icon = activityIcons[activity.type]
-          return (
-            <div key={activity.id} className="flex items-start gap-3">
-              <div className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg", activityColors[activity.type])}>
-                <Icon className="size-4" />
-              </div>
-              <div className="flex-1 space-y-1">
-                <p className="text-sm leading-snug">{activity.message}</p>
-                <div className="flex gap-2 text-xs text-muted-foreground">
-                  <span>{activity.user}</span>
-                  <span>·</span>
-                  <span>{timeAgo(activity.timestamp)}</span>
-                </div>
-              </div>
-            </div>
-          )
-        })}
-      </div>
-    </div>
+    <DashCard title="Recent activity" description="Latest updates across projects, finance and field work">
+      {activities.length === 0 ? (
+        <EmptyState icon={RiTaskLine} title="No activity yet" />
+      ) : (
+        <ul className="flex flex-col gap-1">
+          {activities.map((a) => {
+            const Icon = ICONS[a.kind]
+            return (
+              <li key={a.id}>
+                <Link
+                  href={a.href}
+                  className="flex items-start gap-3 rounded-2xl p-2 outline-none transition-colors hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                >
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-background-secondary-default">
+                    <Icon className="size-4 text-foreground-icon-secondary" />
+                  </span>
+                  <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="text-body-regular text-text-primary">{a.message}</span>
+                    <span className="truncate text-caption-1-medium text-text-tertiary">
+                      {a.user} - {formatDistance(a.at, asOf, { addSuffix: true })}
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </DashCard>
   )
 }

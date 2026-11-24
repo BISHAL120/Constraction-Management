@@ -1,39 +1,48 @@
-import { type LucideIcon } from "lucide-react"
-import { cn } from "@/lib/utils"
+import type { ComponentType } from "react"
+import { RiArrowDownLine, RiArrowUpLine } from "@remixicon/react"
+import { Chip } from "@/components/base/badges/chip"
+import { cx } from "@/utils/cx"
+
+type IconComponent = ComponentType<{ className?: string }>
 
 interface StatCardProps {
   title: string
   value: string | number
-  icon: LucideIcon
+  icon: IconComponent
   trend?: {
     value: number
     positive: boolean
   }
+  /** Small caption under the value (e.g. "vs last month"). */
+  description?: string
   className?: string
 }
 
-export function StatCard({ title, value, icon: Icon, trend, className }: StatCardProps) {
+/** KPI tile: icon, label, big value and an optional delta chip. */
+export function StatCard({ title, value, icon: Icon, trend, description, className }: StatCardProps) {
   return (
-    <div className={cn("flex flex-col gap-3 rounded-xl border p-4", className)}>
-      <div className="flex items-center justify-between">
-        <span className="text-sm text-muted-foreground">{title}</span>
-        <div className="flex size-8 items-center justify-center rounded-lg bg-primary/10">
-          <Icon className="size-4 text-primary" />
-        </div>
+    <div
+      className={cx(
+        "flex min-w-0 flex-col gap-3 rounded-3xl border border-border-button-default bg-background-primary-default p-4",
+        className,
+      )}
+    >
+      <div className="flex items-center gap-2">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-background-secondary-default">
+          <Icon className="size-4 text-foreground-icon-secondary" />
+        </span>
+        <span className="min-w-0 truncate text-body-medium text-text-secondary">{title}</span>
       </div>
-      <div className="flex items-end justify-between">
-        <span className="font-heading text-2xl font-semibold">{value}</span>
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <span className="min-w-0 truncate text-title-1-semibold text-text-primary tabular-nums">{value}</span>
         {trend && (
-          <span
-            className={cn(
-              "flex items-center gap-1 text-xs font-medium",
-              trend.positive ? "text-emerald-600" : "text-red-600",
-            )}
-          >
-            {trend.positive ? "↑" : "↓"} {Math.abs(trend.value)}%
-          </span>
+          <Chip variant="bold" color={trend.positive ? "lime" : "rose"} className="gap-0.5">
+            {trend.positive ? <RiArrowUpLine className="size-3.5" aria-hidden /> : <RiArrowDownLine className="size-3.5" aria-hidden />}
+            {Math.abs(trend.value)}%
+          </Chip>
         )}
       </div>
+      {description && <p className="text-caption-1-medium text-text-tertiary">{description}</p>}
     </div>
   )
 }

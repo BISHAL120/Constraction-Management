@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState, useCallback } from "react"
 import maplibregl from "maplibre-gl"
 import "maplibre-gl/dist/maplibre-gl.css"
-import { cn } from "@/lib/utils"
-import { MapPin, Plus, Minus, Sun, Moon } from "lucide-react"
+import { RiAddLine, RiMapPin2Fill, RiMoonLine, RiSubtractLine, RiSunLine } from "@remixicon/react"
+import { IconButton } from "@/components/base/buttons/icon-button"
+import { cx } from "@/utils/cx"
 
 const MAP_STYLES = {
   light: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
@@ -29,15 +30,12 @@ function isValidCoord(lat: number, lng: number) {
   )
 }
 
-export function ProjectMap({
-  lat,
-  lng,
-  locationName,
-  className,
-}: ProjectMapProps) {
+export function ProjectMap({ lat, lng, locationName, className }: ProjectMapProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
-  const [theme, setTheme] = useState<"light" | "dark">("light")
+  const [theme, setTheme] = useState<"light" | "dark">(() =>
+    typeof document !== "undefined" && document.documentElement.classList.contains("dark") ? "dark" : "light",
+  )
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => (prev === "light" ? "dark" : "light"))
@@ -65,27 +63,14 @@ export function ProjectMap({
 
     map.on("load", () => {
       map.resize()
-
-      const markerEl = document.createElement("div")
-      markerEl.setAttribute("aria-label", locationName)
-      const markerPinColor = theme === "light" ? "#000000" : "#ffffff"
-      const markerDotColor = theme === "light" ? "#ffffff" : "#000000"
-      markerEl.innerHTML = `
-        <div class="custom-marker">
-          <svg width="28" height="36" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M14 0C6.268 0 0 6.268 0 14C0 24.5 14 36 14 36C14 36 28 24.5 28 14C28 6.268 21.732 0 14 0Z" fill="${markerPinColor}"/>
-            <circle cx="14" cy="13" r="5" fill="${markerDotColor}"/>
-          </svg>
-          <div class="custom-marker-ring"></div>
-        </div>
-      `
-
-      const el = markerEl.firstElementChild as HTMLElement | null
-      if (el) {
-        new maplibregl.Marker({ element: el })
-          .setLngLat([lng, lat])
-          .addTo(map)
-      }
+      const el = document.createElement("div")
+      el.setAttribute("aria-label", locationName)
+      el.innerHTML = `
+        <svg width="28" height="36" viewBox="0 0 28 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M14 0C6.268 0 0 6.268 0 14C0 24.5 14 36 14 36C14 36 28 24.5 28 14C28 6.268 21.732 0 14 0Z" fill="var(--color-accent-500)"/>
+          <circle cx="14" cy="13" r="5" fill="var(--color-background-primary-default)"/>
+        </svg>`
+      new maplibregl.Marker({ element: el, anchor: "bottom" }).setLngLat([lng, lat]).addTo(map)
     })
 
     mapRef.current = map
@@ -96,15 +81,12 @@ export function ProjectMap({
     }
   }, [lat, lng, locationName, theme])
 
-  const handleZoomIn = () => mapRef.current?.zoomIn({ duration: 300 })
-  const handleZoomOut = () => mapRef.current?.zoomOut({ duration: 300 })
-
   if (!isValidCoord(lat, lng)) return null
 
   return (
     <div
-      className={cn(
-        "project-map group relative min-h-[240px] overflow-hidden rounded-xl border",
+      className={cx(
+        "project-map group relative min-h-60 overflow-hidden rounded-3xl border border-border-button-default",
         className,
       )}
     >
@@ -116,49 +98,23 @@ export function ProjectMap({
       />
 
       {locationName && (
-        <div className="pointer-events-none absolute bottom-3 left-3 z-10">
-          <span className="inline-flex items-center gap-1.5 rounded-md bg-white/90 px-2.5 py-1 text-[11px] font-medium leading-tight text-black shadow-sm backdrop-blur-sm">
-            <MapPin className="size-3" aria-hidden="true" />
-            {locationName}
+        <div className="pointer-events-none absolute start-3 bottom-3 z-10 max-w-[calc(100%-5rem)]">
+          <span className="inline-flex max-w-full items-center gap-1.5 rounded-lg bg-background-primary-default px-2.5 py-1 text-caption-1-medium text-text-primary shadow-sm">
+            <RiMapPin2Fill className="size-3.5 shrink-0 text-foreground-icon-secondary" aria-hidden />
+            <span className="truncate">{locationName}</span>
           </span>
         </div>
       )}
 
-      {/* Controls */}
-      <div className="absolute bottom-3 right-3 z-10 flex flex-col gap-1.5">
-        {/* Theme toggle */}
-        <button
-          type="button"
-          onClick={toggleTheme}
-          className="flex h-8 w-8 items-center justify-center rounded-lg border bg-white shadow-md transition-colors hover:bg-neutral-100"
+      <div className="absolute end-3 bottom-3 z-10 flex flex-col gap-1.5">
+        <IconButton
+          size="small"
+          icon={theme === "dark" ? RiSunLine : RiMoonLine}
           aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} map`}
-        >
-          {theme === "dark" ? (
-            <Sun className="size-3.5" />
-          ) : (
-            <Moon className="size-3.5" />
-          )}
-        </button>
-
-        {/* Zoom controls */}
-        <div className="flex flex-col overflow-hidden rounded-lg border bg-white shadow-md">
-          <button
-            type="button"
-            onClick={handleZoomIn}
-            className="flex h-8 w-8 items-center justify-center border-b transition-colors hover:bg-neutral-100"
-            aria-label="Zoom in"
-          >
-            <Plus className="size-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={handleZoomOut}
-            className="flex h-8 w-8 items-center justify-center transition-colors hover:bg-neutral-100"
-            aria-label="Zoom out"
-          >
-            <Minus className="size-3.5" />
-          </button>
-        </div>
+          onClick={toggleTheme}
+        />
+        <IconButton size="small" icon={RiAddLine} aria-label="Zoom in" onClick={() => mapRef.current?.zoomIn({ duration: 300 })} />
+        <IconButton size="small" icon={RiSubtractLine} aria-label="Zoom out" onClick={() => mapRef.current?.zoomOut({ duration: 300 })} />
       </div>
     </div>
   )

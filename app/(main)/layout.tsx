@@ -1,15 +1,11 @@
-import { SidebarProvider, SidebarInset } from "@/components/ui/sidebar"
-import { AppSidebar } from "@/components/app-sidebar"
-import { TopBar } from "@/components/top-bar"
+import { AppShell } from "@/components/app-shell"
+import { StoreHydrator } from "@/components/store-hydrator"
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
-    <SidebarProvider>
-      <AppSidebar />
-      <SidebarInset>
-        <TopBar />
-        {children}
-      </SidebarInset>
-    </SidebarProvider>
+    <>
+      <StoreHydrator />
+      <AppShell>{children}</AppShell>
+    </>
   )
 }

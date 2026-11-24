@@ -1,34 +1,65 @@
 "use client"
 
-import { MapPin, HardHat, Users, Package, DollarSign, FileText } from "lucide-react"
-import { Button } from "@/components/ui/button"
+import { useState, type ComponentType } from "react"
+import { useRouter } from "next/navigation"
+import {
+  RiBox3Line,
+  RiFileChartLine,
+  RiMapPin2Line,
+  RiMoneyDollarCircleLine,
+  RiToolsLine,
+  RiUserAddLine,
+} from "@remixicon/react"
+import { useCan } from "@/lib/store/session"
+import { DashCard } from "./dash-card"
+import { AddSiteDialog, AddWorkerDialog, OrderMaterialDialog, RecordExpenseDialog } from "./quick-create-dialogs"
 
-const actions = [
-  { label: "Add Site", icon: MapPin, onClick: () => {} },
-  { label: "New Project", icon: HardHat, onClick: () => {} },
-  { label: "Add Worker", icon: Users, onClick: () => {} },
-  { label: "Order Material", icon: Package, onClick: () => {} },
-  { label: "Record Expense", icon: DollarSign, onClick: () => {} },
-  { label: "Generate Report", icon: FileText, onClick: () => {} },
-]
+type Dialog = "site" | "worker" | "material" | "expense" | null
+
+interface Action {
+  label: string
+  icon: ComponentType<{ className?: string }>
+  allowed: boolean
+  run: () => void
+}
 
 export function QuickActions() {
+  const router = useRouter()
+  const allow = useCan()
+  const [open, setOpen] = useState<Dialog>(null)
+
+  const actions: Action[] = [
+    { label: "Add site", icon: RiMapPin2Line, allowed: allow("sites", "create"), run: () => setOpen("site") },
+    { label: "New project", icon: RiToolsLine, allowed: allow("projects", "create"), run: () => router.push("/projects/new") },
+    { label: "Add worker", icon: RiUserAddLine, allowed: allow("workers", "create"), run: () => setOpen("worker") },
+    { label: "Order material", icon: RiBox3Line, allowed: allow("materials", "create"), run: () => setOpen("material") },
+    { label: "Record expense", icon: RiMoneyDollarCircleLine, allowed: allow("budget", "create"), run: () => setOpen("expense") },
+    { label: "Generate report", icon: RiFileChartLine, allowed: allow("reports", "view"), run: () => router.push("/reports") },
+  ]
+  const visible = actions.filter((a) => a.allowed)
+  if (visible.length === 0) return null
+
+  const close = (o: boolean) => !o && setOpen(null)
+
   return (
-    <div className="rounded-xl border p-4">
-      <h3 className="mb-4 text-sm font-medium">Quick Actions</h3>
-      <div className="grid grid-cols-3 gap-2">
-        {actions.map((action) => (
-          <Button
-            key={action.label}
-            variant="outline"
-            className="flex h-auto flex-col gap-1.5 py-3"
-            onClick={action.onClick}
+    <DashCard title="Quick actions">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {visible.map((a) => (
+          <button
+            key={a.label}
+            type="button"
+            onClick={a.run}
+            className="flex min-h-20 cursor-pointer flex-col items-center justify-center gap-1.5 rounded-2xl border border-border-button-default bg-background-primary-default p-3 outline-none transition-colors hover:border-border-button-hover hover:bg-background-secondary-hover focus-visible:ring-2 focus-visible:ring-border-focus-ring"
           >
-            <action.icon className="size-5" />
-            <span className="text-xs font-normal">{action.label}</span>
-          </Button>
+            <a.icon className="size-5 text-foreground-icon-secondary" />
+            <span className="text-center text-body-2-medium text-text-primary">{a.label}</span>
+          </button>
         ))}
       </div>
-    </div>
+      <AddSiteDialog isOpen={open === "site"} onOpenChange={close} />
+      <AddWorkerDialog isOpen={open === "worker"} onOpenChange={close} />
+      <OrderMaterialDialog isOpen={open === "material"} onOpenChange={close} />
+      <RecordExpenseDialog isOpen={open === "expense"} onOpenChange={close} />
+    </DashCard>
   )
 }
