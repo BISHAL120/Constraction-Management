@@ -1,265 +1,320 @@
 "use client"
 
 import Link from "next/link"
-import { Users, Briefcase, Star, Clock, Wrench, MapPin, DollarSign, CalendarDays, Target, User, Phone, Mail } from "lucide-react"
-import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import { Progress } from "@/components/ui/progress"
-import { StatCard } from "@/features/shared/stat-card"
-import { StatusBadge } from "@/features/shared/status-badge"
-import { WorkTypeBadge } from "@/features/projects/work-type-badge"
-import type { Team, TeamActivityLog } from "@/types/team"
-import type { Project } from "@/types/projects"
-import type { Worker } from "@/types/workers"
+import { useState } from "react"
+import { useRouter } from "next/navigation"
+import { zodResolver } from "@hookform/resolvers/zod"
+import { useForm, type Resolver } from "react-hook-form"
+import { z } from "zod"
+import {
+  RiAddLine, RiArchiveLine, RiDeleteBin6Line, RiEditLine, RiFolderLine, RiHistoryLine, RiInboxUnarchiveLine, RiStarFill, RiTeamLine,
+  RiUserUnfollowLine,
+} from "@remixicon/react"
+import { Avatar } from "@/components/base/avatar/avatar"
+import { Button } from "@/components/base/buttons/button"
+import { Tab, TabPanel, Tabs } from "@/components/base/tabs/tabs"
+import { toast } from "@/components/base/toast/toast"
+import { ConfirmDelete } from "@/components/crud/confirm-delete"
+import { notifyCreated, removeWithUndo } from "@/lib/crud"
+import { useProjects, useTeams, useWorkers } from "@/lib/store"
+import { useCan, useSession } from "@/lib/store/session"
+import { useArchive } from "@/features/core-kit/archive"
+import { AreaF, FormGrid, SelF, TextF, toOptions } from "@/features/core-kit/fields"
+import { FormDialog, FormShell } from "@/features/core-kit/dialogs"
+import { fmtDate, initialsOf, todayISO, uid } from "@/features/core-kit/format"
+import { projectStatusColor, workTypeColor } from "@/features/core-kit/status"
+import {
+  Card, DetailSkeleton, Empty, Kpi, KpiGrid, Page, PageTop, Pill, RowActions, ScrollTabList, SectionCard, useMounted,
+} from "@/features/core-kit/ui"
+import { TeamRole } from "@/types"
+import type { Team, TeamActivityLog, TeamMember } from "@/types/team"
+import { TeamFormDialog } from "./team-form"
 
-const statusVariant: Record<string, "success" | "warning" | "info" | "neutral"> = {
-  active: "success",
-  idle: "neutral",
-  completed: "info",
-}
+const STATUS_COLOR = { active: "lime", idle: "yellow", completed: "neutral" } as const
 
-const logStyle: Record<TeamActivityLog["type"], string> = {
-  progress: "bg-emerald-100 text-emerald-600",
-  issue: "bg-red-100 text-red-600",
-  milestone: "bg-blue-100 text-blue-600",
-  change: "bg-amber-100 text-amber-600",
-  training: "bg-purple-100 text-purple-600",
-}
+const memberSchema = z.object({ workerId: z.string().min(1, "Select a worker"), role: z.string().min(1) })
 
-interface TeamDetailProps {
-  team: Team
-  currentProject: Project | null
-  completedProjects: Project[]
-  upcomingProjects: Project[]
-  leadWorker: Worker | null
-  memberWorkers: Map<string, Worker>
-}
-
-export function TeamDetail({ team, currentProject, completedProjects, upcomingProjects, leadWorker, memberWorkers }: TeamDetailProps) {
+function AddMember({ team, close }: { team: Team; close: () => void }) {
+  const { items: workers } = useWorkers()
+  const pool = workers.filter((w) => !team.members.some((m) => m.workerId === w.id) && w.status !== "inactive")
+  const form = useForm<{ workerId: string; role: string }>({
+    resolver: zodResolver(memberSchema) as Resolver<{ workerId: string; role: string }>,
+    defaultValues: { workerId: "", role: TeamRole.Member },
+  })
+  const submit = form.handleSubmit((v) => {
+    const w = workers.find((x) => x.id === v.workerId)
+    if (!w) return
+    const member: TeamMember = {
+      id: uid("tm"),
+      name: w.name,
+      role: v.role as TeamRole,
+      avatarInitials: w.avatarInitials,
+      workerId: w.id,
+      email: w.email,
+      phone: w.phone,
+      joinDate: todayISO(),
+      performance: w.rating,
+      skills: w.skills.slice(0, 3),
+    }
+    const members = [...team.members, member]
+    useTeams.getState().update(team.id, { members, memberCount: members.length })
+    useWorkers.getState().update(w.id, { teamId: team.id, teamName: team.name })
+    notifyCreated(`${w.name} added`)
+    close()
+  })
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-2">
-          <div className="flex items-center gap-3">
-            <h1 className="font-heading text-2xl font-semibold">{team.name}</h1>
-            <WorkTypeBadge workType={team.workType} />
-            <StatusBadge label={team.status} variant={statusVariant[team.status]} />
-          </div>
-          <div className="flex items-center gap-1 text-sm text-muted-foreground">
-            <CalendarDays className="size-4" />
-            <span>Formed {team.formationDate} · {team.siteName}</span>
-          </div>
-        </div>
-      </div>
+    <FormShell title="Add member" description={team.name} submitLabel="Add" onSubmit={submit} close={close}>
+      <SelF control={form.control} name="workerId" label="Worker" options={pool.map((w) => ({ value: w.id, label: `${w.name} (${w.role})` }))} />
+      <SelF control={form.control} name="role" label="Role in team" options={toOptions(Object.values(TeamRole))} />
+    </FormShell>
+  )
+}
 
-      {/* Stats */}
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard title="Total Members" value={team.memberCount} icon={Users} />
-        <StatCard title="Projects Completed" value={team.completedProjects} icon={Briefcase} />
-        <StatCard title="Avg Performance" value={`${team.avgPerformance}/5`} icon={Star} />
-        <StatCard title="Avg Tenure" value={`${team.avgTenure} years`} icon={Clock} />
-      </div>
+const logSchema = z.object({
+  title: z.string().trim().min(3, "Enter a title"),
+  description: z.string().trim(),
+  type: z.string().min(1),
+  date: z.string().min(1),
+  user: z.string().trim().min(2, "Enter a name"),
+})
+type LogValues = z.infer<typeof logSchema>
 
-      {/* Team Lead */}
-      <div className="rounded-xl border p-4">
-        <h3 className="mb-4 flex items-center gap-2 text-sm font-medium">
-          <User className="size-4" />
-          Team Lead
-        </h3>
-        <Link
-          href={leadWorker ? `/workers/${leadWorker.id}` : "#"}
-          className="flex items-center gap-4 rounded-lg transition-colors hover:bg-accent/50 p-2 -mx-2"
-        >
-          <Avatar className="size-14">
-            <AvatarFallback className="bg-primary/10 text-primary">{team.members[0]?.avatarInitials}</AvatarFallback>
-          </Avatar>
-          <div className="flex-1 min-w-0">
-            <p className="text-base font-medium">{team.leadName}</p>
-            <p className="text-sm text-muted-foreground">Team Lead · {team.members[0]?.skills?.slice(0, 2).join(", ") || team.workType}</p>
-            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-              {leadWorker && (
-                <>
-                  <span className="flex items-center gap-1"><Phone className="size-3" />{leadWorker.phone}</span>
-                  <span className="flex items-center gap-1"><Mail className="size-3" />{leadWorker.email}</span>
-                </>
+function AddLog({ team, close }: { team: Team; close: () => void }) {
+  const role = useSession((s) => s.role)
+  const form = useForm<LogValues>({
+    resolver: zodResolver(logSchema) as Resolver<LogValues>,
+    defaultValues: { title: "", description: "", type: "progress", date: todayISO(), user: role },
+  })
+  const submit = form.handleSubmit((v) => {
+    const entry: TeamActivityLog = { id: uid("tlog"), ...v, type: v.type as TeamActivityLog["type"] }
+    useTeams.getState().update(team.id, { activityLogs: [entry, ...team.activityLogs] })
+    notifyCreated("Activity")
+    close()
+  })
+  return (
+    <FormShell title="Log activity" submitLabel="Add entry" onSubmit={submit} close={close}>
+      <TextF control={form.control} name="title" label="Title" />
+      <AreaF control={form.control} name="description" label="Details" />
+      <FormGrid>
+        <SelF control={form.control} name="type" label="Type" options={toOptions(["progress", "issue", "milestone", "change", "training"])} />
+        <TextF control={form.control} name="date" label="Date" type="date" />
+        <TextF control={form.control} name="user" label="By" />
+      </FormGrid>
+    </FormShell>
+  )
+}
+
+export function TeamDetail({ teamId }: { teamId: string }) {
+  const mounted = useMounted()
+  const router = useRouter()
+  const allow = useCan()
+  const { items: teams } = useTeams()
+  const { items: projects } = useProjects()
+  const archive = useArchive("team")
+  const [tab, setTab] = useState("overview")
+  const [editing, setEditing] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [adding, setAdding] = useState(false)
+  const [logging, setLogging] = useState(false)
+
+  const team = teams.find((t) => t.id === teamId)
+  if (!mounted) return <Page><DetailSkeleton /></Page>
+  if (!team) {
+    return (
+      <Page>
+        <PageTop title="Team not found" crumbs={[{ label: "Teams", href: "/team" }, { label: "Not found" }]} />
+        <Empty icon={RiTeamLine} title="Team not found" description="No team matches this link. It may have been deleted." />
+      </Page>
+    )
+  }
+  const own = projects.filter((p) => p.teamId === team.id)
+  const current = projects.find((p) => p.id === team.projectId)
+  const archived = archive.isArchived(team.id)
+  const canEdit = allow("team", "edit")
+  const setMembers = (members: TeamMember[]) => useTeams.getState().update(team.id, { members, memberCount: members.length })
+
+  return (
+    <Page>
+      <PageTop
+        crumbs={[{ label: "Teams", href: "/team" }, { label: team.name }]}
+        title={team.name}
+        description={`${team.workType}${team.siteName ? ` - ${team.siteName}` : ""}`}
+        actions={
+          <>
+            {canEdit ? (
+              <>
+                <Button variant="secondary" leadingIcon={RiEditLine} onClick={() => setEditing(true)}>Edit</Button>
+                <Button variant="secondary" leadingIcon={archived ? RiInboxUnarchiveLine : RiArchiveLine} onClick={() => archive.toggle(team.id, team.name)}>{archived ? "Restore" : "Archive"}</Button>
+              </>
+            ) : null}
+            {allow("team", "delete") ? <Button variant="danger" leadingIcon={RiDeleteBin6Line} onClick={() => setDeleting(true)}>Delete</Button> : null}
+          </>
+        }
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <Pill color={STATUS_COLOR[team.status]}>{team.status}</Pill>
+        <Pill color={workTypeColor[team.workType]}>{team.workType}</Pill>
+        {archived ? <Pill>Archived</Pill> : null}
+      </div>
+      <KpiGrid>
+        <Kpi label="Members" value={team.members.length} icon={RiTeamLine} />
+        <Kpi label="Performance" value={<span className="flex items-center gap-1"><RiStarFill className="size-5 text-chart-8" aria-hidden />{team.avgPerformance.toFixed(1)}</span>} />
+        <Kpi label="Active projects" value={own.filter((p) => p.status === "In Progress").length} icon={RiFolderLine} />
+        <Kpi label="Formed" value={fmtDate(team.formationDate, "MMM yyyy")} />
+      </KpiGrid>
+
+      <Tabs selectedKey={tab} onSelectionChange={(k) => setTab(String(k))}>
+        <ScrollTabList aria-label="Team sections">
+          <Tab id="overview">Overview</Tab>
+          <Tab id="members" count={team.members.length}>Members</Tab>
+          <Tab id="projects" count={own.length}>Projects</Tab>
+          <Tab id="activity" count={team.activityLogs.length}>Activity</Tab>
+        </ScrollTabList>
+
+        <TabPanel id="overview">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <SectionCard title="Specialty">
+              <p className="text-body-regular text-text-primary">{team.specialty}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {team.skills.map((s) => <span key={s} className="rounded-md bg-background-secondary-default px-2 py-1 text-caption-1-medium text-text-primary">{s}</span>)}
+              </div>
+            </SectionCard>
+            <SectionCard title="Current assignment">
+              {current ? (
+                <Link href={`/projects/${current.id}`} className="flex flex-col gap-1 rounded-2xl bg-background-secondary-default p-3 hover:bg-background-secondary-hover">
+                  <span className="text-body-medium text-text-primary">{current.name}</span>
+                  <span className="text-caption-1-medium text-text-secondary">{current.siteName}</span>
+                  <Pill color={projectStatusColor[current.status]}>{current.status}</Pill>
+                </Link>
+              ) : (
+                <Empty icon={RiFolderLine} title="No current project" description="Edit the team to assign one." />
               )}
-            </div>
+              <p className="mt-3 text-body-regular text-text-secondary">Lead: {team.leadId ? <Link className="text-text-primary hover:underline" href={`/workers/${team.leadId}`}>{team.leadName}</Link> : "Not set"}</p>
+            </SectionCard>
           </div>
-          <div className="flex items-center gap-1 shrink-0">
-            <Star className="size-4 fill-amber-500 text-amber-500" />
-            <span className="text-sm font-medium">{team.members[0]?.performance ?? team.avgPerformance}</span>
-          </div>
-        </Link>
-      </div>
+        </TabPanel>
 
-      {/* Specialty & Skills */}
-      <div className="rounded-xl border p-4">
-        <h3 className="mb-3 flex items-center gap-2 text-sm font-medium">
-          <Wrench className="size-4" />
-          Specialty & Capabilities
-        </h3>
-        <p className="mb-3 text-sm text-muted-foreground">{team.specialty}</p>
-        <div className="flex flex-wrap gap-2">
-          {team.skills.map((skill) => (
-            <span key={skill} className="rounded-full bg-muted px-3 py-1 text-xs">
-              {skill}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      {/* Current Project */}
-      {currentProject && (
-        <div className="rounded-xl border p-4">
-          <h3 className="mb-4 flex items-center gap-2 text-sm font-medium">
-            <Target className="size-4" />
-            Current Project
-          </h3>
-          <Link
-            href={`/projects/${currentProject.id}`}
-            className="block space-y-3 rounded-lg border p-4 transition-colors hover:bg-accent/50"
+        <TabPanel id="members">
+          <SectionCard
+            title="Members"
+            action={allow("team", "edit") ? <Button size="small" leadingIcon={RiAddLine} onClick={() => setAdding(true)}>Add member</Button> : null}
           >
-            <div className="flex items-start justify-between">
-              <div>
-                <p className="font-semibold">{currentProject.name}</p>
-                <div className="flex items-center gap-1 text-xs text-muted-foreground mt-0.5">
-                  <MapPin className="size-3" />
-                  <span>{currentProject.siteName}</span>
-                </div>
-              </div>
-              <WorkTypeBadge workType={currentProject.workType} />
-            </div>
-            <p className="text-xs text-muted-foreground line-clamp-2">{currentProject.description}</p>
-            <div className="space-y-1">
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span>Progress</span>
-                <span>{currentProject.progress}%</span>
-              </div>
-              <Progress value={currentProject.progress} className="h-2" />
-            </div>
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span className="flex items-center gap-1"><DollarSign className="size-3" />S${(currentProject.budget / 1000).toFixed(0)}k</span>
-              <span className="flex items-center gap-1"><CalendarDays className="size-3" />{currentProject.startDate} → {currentProject.expectedEndDate}</span>
-            </div>
-          </Link>
-        </div>
-      )}
-
-      {/* Team Members */}
-      <div className="space-y-4">
-        <h3 className="flex items-center gap-2 text-sm font-medium">
-          <Users className="size-4" />
-          All Members ({team.memberCount})
-        </h3>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {team.members.map((member) => {
-            const worker = member.workerId ? memberWorkers.get(member.workerId) : null
-            return (
-              <Link
-                key={member.id}
-                href={member.workerId ? `/workers/${member.workerId}` : "#"}
-                className="flex items-center gap-3 rounded-xl border p-3 transition-colors hover:bg-accent/50"
-              >
-                <Avatar className="size-10">
-                  <AvatarFallback>{member.avatarInitials}</AvatarFallback>
-                </Avatar>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">{member.name}</p>
-                  <p className="text-xs text-muted-foreground">{member.role}</p>
-                  {member.skills && (
-                    <p className="text-xs text-muted-foreground truncate mt-0.5">
-                      {member.skills.slice(0, 2).join(", ")}
-                    </p>
-                  )}
-                </div>
-                <div className="text-right shrink-0">
-                  {member.performance && (
-                    <div className="flex items-center gap-1 text-xs">
-                      <Star className="size-3 fill-amber-500 text-amber-500" />
-                      <span>{member.performance}</span>
+            {team.members.length === 0 ? (
+              <Empty icon={RiTeamLine} title="No members yet" description="Add workers to this team." />
+            ) : (
+              <ul className="flex flex-col divide-y divide-border-button-default">
+                {team.members.map((m) => (
+                  <li key={m.id} className="flex items-center gap-3 py-3">
+                    <Avatar size="md" initials={m.avatarInitials || initialsOf(m.name)} />
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      {m.workerId ? <Link className="truncate text-body-medium text-text-primary hover:underline" href={`/workers/${m.workerId}`}>{m.name}</Link> : <span className="truncate text-body-medium text-text-primary">{m.name}</span>}
+                      <span className="truncate text-caption-1-medium text-text-secondary">{m.role}{m.performance ? ` - ${m.performance.toFixed(1)} rating` : ""}</span>
                     </div>
-                  )}
-                  {member.joinDate && (
-                    <p className="text-[10px] text-muted-foreground mt-1">Joined {member.joinDate}</p>
-                  )}
-                </div>
-              </Link>
-            )
-          })}
-        </div>
-      </div>
+                    <RowActions
+                      label={`Actions for ${m.name}`}
+                      actions={[
+                        ...Object.values(TeamRole).filter((r) => r !== m.role).map((r) => ({
+                          label: `Make ${r}`,
+                          hidden: !canEdit,
+                          onSelect: () => setMembers(team.members.map((x) => (x.id === m.id ? { ...x, role: r } : x))),
+                        })),
+                        {
+                          label: "Remove from team",
+                          icon: RiUserUnfollowLine,
+                          danger: true,
+                          hidden: !canEdit,
+                          onSelect: () => {
+                            const prev = team.members
+                            setMembers(prev.filter((x) => x.id !== m.id))
+                            if (m.workerId) useWorkers.getState().update(m.workerId, { teamId: "", teamName: "" })
+                            toast(`${m.name} removed`, {
+                              status: "success",
+                              actions: [{ label: "Undo", onClick: () => { setMembers(prev); if (m.workerId) useWorkers.getState().update(m.workerId, { teamId: team.id, teamName: team.name }) } }],
+                            })
+                          },
+                        },
+                      ]}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </SectionCard>
+        </TabPanel>
 
-      {/* Completed Projects */}
-      <div className="space-y-4">
-        <h3 className="text-sm font-medium">Completed Projects ({completedProjects.length})</h3>
-        {completedProjects.length > 0 ? (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {completedProjects.map((project) => (
-              <Link
-                key={project.id}
-                href={`/projects/${project.id}`}
-                className="rounded-xl border p-3 transition-colors hover:bg-accent/50"
-              >
-                <p className="text-sm font-medium">{project.name}</p>
-                <p className="text-xs text-muted-foreground">{project.siteName}</p>
-                <div className="mt-2 flex items-center gap-3 text-xs text-muted-foreground">
-                  <span className="flex items-center gap-1"><CalendarDays className="size-3" />{project.startDate}</span>
-                  <span className="flex items-center gap-1"><DollarSign className="size-3" />S${(project.budget / 1000).toFixed(0)}k</span>
-                </div>
-              </Link>
-            ))}
-          </div>
-        ) : (
-          <p className="py-4 text-center text-sm text-muted-foreground">No completed projects yet.</p>
-        )}
-      </div>
-
-      {/* Upcoming Assignments */}
-      <div className="space-y-4">
-        <h3 className="text-sm font-medium">Upcoming Assignments ({upcomingProjects.length})</h3>
-        {upcomingProjects.length > 0 ? (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {upcomingProjects.map((project) => (
-              <Link
-                key={project.id}
-                href={`/projects/${project.id}`}
-                className="rounded-xl border p-3 transition-colors hover:bg-accent/50"
-              >
-                <p className="text-sm font-medium">{project.name}</p>
-                <p className="text-xs text-muted-foreground">{project.siteName}</p>
-                <div className="mt-2 flex items-center gap-3 text-xs text-muted-foreground">
-                  <span className="flex items-center gap-1"><CalendarDays className="size-3" />Starts {project.startDate}</span>
-                  <span className="flex items-center gap-1"><DollarSign className="size-3" />S${(project.budget / 1000).toFixed(0)}k</span>
-                </div>
-              </Link>
-            ))}
-          </div>
-        ) : (
-          <p className="py-4 text-center text-sm text-muted-foreground">No upcoming assignments.</p>
-        )}
-      </div>
-
-      {/* Activity Logs */}
-      <div className="space-y-4">
-        <h3 className="text-sm font-medium">Activity Logs</h3>
-        <div className="space-y-2">
-          {team.activityLogs.map((log) => (
-            <div key={log.id} className="flex items-start gap-3 rounded-xl border p-3">
-              <div className={`flex size-8 shrink-0 items-center justify-center rounded-lg ${logStyle[log.type]}`}>
-                <span className="text-[10px] font-bold uppercase">{log.type[0]}</span>
+        <TabPanel id="projects">
+          <SectionCard title="Projects">
+            {own.length === 0 ? (
+              <Empty icon={RiFolderLine} title="No projects" description="Projects assigned to this team show up here." />
+            ) : (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                {own.map((p) => (
+                  <Link key={p.id} href={`/projects/${p.id}`}>
+                    <Card className="flex h-full flex-col gap-1 p-4 hover:bg-background-secondary-hover">
+                      <span className="text-body-medium text-text-primary">{p.name}</span>
+                      <span className="text-caption-1-medium text-text-secondary">{p.siteName}</span>
+                      <div><Pill color={projectStatusColor[p.status]}>{p.status}</Pill></div>
+                    </Card>
+                  </Link>
+                ))}
               </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-medium">{log.title}</p>
-                  <span className="shrink-0 text-xs text-muted-foreground">{log.date}</span>
-                </div>
-                <p className="mt-0.5 text-xs text-muted-foreground">{log.description}</p>
-                <p className="mt-1 text-xs text-muted-foreground">by {log.user}</p>
+            )}
+          </SectionCard>
+        </TabPanel>
+
+        <TabPanel id="activity">
+          <SectionCard
+            title="Activity"
+            action={canEdit ? <Button size="small" leadingIcon={RiAddLine} onClick={() => setLogging(true)}>Log activity</Button> : null}
+          >
+            {team.activityLogs.length === 0 ? (
+              <Empty icon={RiHistoryLine} title="No activity" description="Log training, milestones and issues." />
+            ) : (
+              <div className="flex flex-col gap-3">
+                {[...team.activityLogs].sort((a, b) => b.date.localeCompare(a.date)).map((l) => (
+                  <Card key={l.id} className="flex flex-col gap-1 p-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex flex-col"><span className="text-body-medium text-text-primary">{l.title}</span><span className="text-caption-1-medium text-text-secondary">{l.user} - {fmtDate(l.date)}</span></div>
+                      <div className="flex items-center gap-1">
+                        <Pill>{l.type}</Pill>
+                        <RowActions
+                          label="Activity actions"
+                          actions={[{
+                            label: "Delete",
+                            icon: RiDeleteBin6Line,
+                            danger: true,
+                            hidden: !allow("team", "delete"),
+                            onSelect: () => {
+                              const prev = team.activityLogs
+                              useTeams.getState().update(team.id, { activityLogs: prev.filter((x) => x.id !== l.id) })
+                              toast("Entry deleted", { status: "success", actions: [{ label: "Undo", onClick: () => useTeams.getState().update(team.id, { activityLogs: prev }) }] })
+                            },
+                          }]}
+                        />
+                      </div>
+                    </div>
+                    {l.description ? <p className="text-body-regular text-text-primary">{l.description}</p> : null}
+                  </Card>
+                ))}
               </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
+            )}
+          </SectionCard>
+        </TabPanel>
+      </Tabs>
+
+      <TeamFormDialog isOpen={editing} onOpenChange={setEditing} team={team} />
+      <FormDialog isOpen={adding} onOpenChange={setAdding}>{(close) => <AddMember team={team} close={close} />}</FormDialog>
+      <FormDialog isOpen={logging} onOpenChange={setLogging}>{(close) => <AddLog team={team} close={close} />}</FormDialog>
+      <ConfirmDelete
+        isOpen={deleting}
+        onOpenChange={setDeleting}
+        subject={`team ${team.name}`}
+        onConfirm={() => {
+          removeWithUndo(useTeams, team.id, "Team")
+          setDeleting(false)
+          router.push("/team")
+        }}
+      />
+    </Page>
   )
 }

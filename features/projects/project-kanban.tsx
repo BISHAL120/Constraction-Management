@@ -1,213 +1,201 @@
 "use client"
 
-import { useState, useMemo, useRef, useCallback } from "react"
-import { Button } from "@/components/ui/button"
-import { cn } from "@/lib/utils"
-import { useDragAndDrop } from "@/hooks/use-drag-and-drop"
-import { ProjectTaskCard } from "./project-task-card"
-import { AddTaskDialog } from "./add-task-dialog"
-import { EditTaskDialog } from "./edit-task-dialog"
-import { Plus } from "lucide-react"
-import { ProjectTaskStatus } from "@/types/projects"
-import type { ProjectTask, TaskEditEntry } from "@/types/projects"
-import type { Worker } from "@/types/workers"
+import { useMemo, useState } from "react"
+import {
+  RiAddLine, RiArrowRightLine, RiChat3Line, RiCheckboxLine, RiDeleteBin6Line, RiDraggable, RiEditLine, RiLinkM,
+} from "@remixicon/react"
+import { Avatar } from "@/components/base/avatar/avatar"
+import { Button } from "@/components/base/buttons/button"
+import { ConfirmDelete } from "@/components/crud/confirm-delete"
+import { removeWithUndo } from "@/lib/crud"
+import { useProjectTasks, useProjects } from "@/lib/store"
+import { useTaskComments, useTaskMeta } from "@/lib/store/core"
+import { useCan } from "@/lib/store/session"
+import { fmtDate, initialsOf, todayISO } from "@/features/core-kit/format"
+import { PRIORITIES, TASK_STATUSES, priorityColor } from "@/features/core-kit/status"
+import { Empty, FilterSelect, Pill, RowActions, SectionCard } from "@/features/core-kit/ui"
+import { ProjectTaskStatus, type ProjectTask } from "@/types/projects"
+import { TaskDrawer, TaskFormDialog } from "./task-dialogs"
+import { moveTask, subtaskProgress } from "./task-utils"
 
-const columns = [
-  { key: ProjectTaskStatus.Issued, label: "Issued", color: "border-t-muted-foreground/30" },
-  { key: ProjectTaskStatus.InProgress, label: "In Progress", color: "border-t-amber-500" },
-  { key: ProjectTaskStatus.Completed, label: "Completed", color: "border-t-emerald-500" },
-  { key: ProjectTaskStatus.Cancelled, label: "Cancelled", color: "border-t-red-500" },
-]
-
-interface ProjectKanbanProps {
-  tasks: ProjectTask[]
-  projectId: string
-  workers: Worker[]
-  onTaskStatusChange: (taskId: string, newStatus: ProjectTaskStatus, insertAtIndex?: number) => void
-  onAddTask: (task: ProjectTask) => void
-  onEditTask?: (taskId: string, updates: { title: string; description: string }, historyEntry: TaskEditEntry) => void
+const COLUMN_TONE: Record<ProjectTaskStatus, string> = {
+  [ProjectTaskStatus.Issued]: "border-t-border-button-default",
+  [ProjectTaskStatus.InProgress]: "border-t-chart-8",
+  [ProjectTaskStatus.Completed]: "border-t-chart-7",
+  [ProjectTaskStatus.Cancelled]: "border-t-chart-3",
 }
 
-export function ProjectKanban({
-  tasks,
-  projectId,
-  workers,
-  onTaskStatusChange,
-  onAddTask,
-  onEditTask,
-}: ProjectKanbanProps) {
-  const [showAddDialog, setShowAddDialog] = useState(false)
-  const [editingTask, setEditingTask] = useState<ProjectTask | null>(null)
-  const columnRefs = useRef<Record<string, HTMLDivElement | null>>({})
+export function ProjectKanban({ projectId }: { projectId: string }) {
+  const allow = useCan()
+  const project = useProjects((s) => s.items.find((p) => p.id === projectId))
+  const { items: allTasks } = useProjectTasks()
+  const { items: meta } = useTaskMeta()
+  const { items: comments } = useTaskComments()
+  const [assignee, setAssignee] = useState("all")
+  const [priority, setPriority] = useState("all")
+  const [dragId, setDragId] = useState<string | null>(null)
+  const [overCol, setOverCol] = useState<string | null>(null)
+  const [formTask, setFormTask] = useState<ProjectTask | undefined>()
+  const [formOpen, setFormOpen] = useState(false)
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<ProjectTask | null>(null)
 
-  const { draggedItemId, hoveredColumn, dropIndex, mousePos, handlers } = useDragAndDrop({
-    onDrop: (result) => {
-      onTaskStatusChange(result.taskId, result.toStatus as ProjectTaskStatus, result.insertAtIndex)
-    },
-  })
-
-  const tasksByStatus = useMemo(() => {
-    const map: Record<string, ProjectTask[]> = {}
-    for (const col of columns) {
-      map[col.key] = tasks.filter((t) => t.status === col.key)
-    }
-    return map
-  }, [tasks])
-
-  const handleColumnDragOver = useCallback(
-    (e: React.DragEvent, colKey: string) => {
-      const colEl = columnRefs.current[colKey]
-      if (!colEl) return
-      const cardEls = Array.from(colEl.querySelectorAll<HTMLElement>("[data-task-id]"))
-      handlers.handleDragOver(e, colKey, cardEls)
-    },
-    [handlers.handleDragOver],
+  const tasks = useMemo(
+    () =>
+      allTasks.filter(
+        (t) =>
+          t.projectId === projectId &&
+          (assignee === "all" || (t.assignedToId || t.assignedTo) === assignee) &&
+          (priority === "all" || t.priority === priority),
+      ),
+    [allTasks, projectId, assignee, priority],
   )
+  const assignees = useMemo(() => {
+    const m = new Map<string, string>()
+    allTasks.filter((t) => t.projectId === projectId).forEach((t) => m.set(t.assignedToId || t.assignedTo, t.assignedTo))
+    return [...m.entries()].map(([value, label]) => ({ value, label: label || "Unassigned" }))
+  }, [allTasks, projectId])
 
-  const draggedTask = useMemo(
-    () => tasks.find((t) => t.id === draggedItemId),
-    [tasks, draggedItemId],
-  )
+  if (!project) return null
+  const canEdit = allow("projects", "edit")
+  const today = todayISO()
 
-  const setColumnRef = useCallback((key: string, el: HTMLDivElement | null) => {
-    columnRefs.current[key] = el
-  }, [])
-
-  const isDragging = !!draggedItemId
+  const edit = (t?: ProjectTask) => {
+    setFormTask(t)
+    setFormOpen(true)
+  }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <p className="text-sm text-muted-foreground">{tasks.length} total tasks</p>
-        <Button size="sm" onClick={() => setShowAddDialog(true)}>
-          <Plus className="size-4" />
-          Add Task
-        </Button>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-4">
-        {columns.map((col) => {
-          const columnTasks = tasksByStatus[col.key]
-          const isHovered = hoveredColumn === col.key && isDragging
-
-          return (
-            <div
-              key={col.key}
-              ref={(el) => setColumnRef(col.key, el)}
-              onDragOver={(e) => {
-                e.preventDefault()
-                e.dataTransfer.dropEffect = "move"
-                handleColumnDragOver(e, col.key)
-              }}
-              onDragLeave={(e) => {
-                const colEl = columnRefs.current[col.key]
-                if (colEl && !colEl.contains(e.relatedTarget as Node)) {
-                  handlers.handleDragLeave()
-                }
-              }}
-              onDrop={(e) => handlers.handleDrop(e, col.key)}
-              onDragEnd={handlers.handleDragEnd}
-              className={cn(
-                "relative flex min-h-[400px] flex-col gap-0 rounded-xl border border-t-4 bg-muted/30 p-3 transition-colors",
-                col.color,
-                isHovered && "bg-accent/10 ring-2 ring-accent/20",
-              )}
-            >
-              {/* Column header */}
-              <div className="flex items-center justify-between pb-2">
-                <h3 className="text-sm font-medium">{col.label}</h3>
-                <span className="flex size-6 items-center justify-center rounded-full bg-muted text-xs font-medium">
-                  {columnTasks.length}
-                </span>
-              </div>
-
-              {/* Tasks + drop previews in visual order */}
-              <div className="relative flex flex-col gap-1">
-                {columnTasks.length === 0 && !isHovered && (
-                  <p className="py-8 text-center text-xs text-muted-foreground">No tasks</p>
-                )}
-
-                {/* Preview at the very top (index 0) */}
-                {isHovered && dropIndex === 0 && <CardPreview task={draggedTask} />}
-
-                {columnTasks.map((task, idx) => {
-                  const isDraggedItem = draggedItemId === task.id
+    <SectionCard
+      title="Tasks"
+      description={`${tasks.length} task${tasks.length === 1 ? "" : "s"}. Drag cards between columns, or use the menu on a card.`}
+      action={
+        <div className="flex flex-wrap items-center gap-2">
+          <FilterSelect label="Assignee" value={assignee} onChange={setAssignee} options={assignees} />
+          <FilterSelect label="Priority" value={priority} onChange={setPriority} options={PRIORITIES.map((v) => ({ value: v, label: v }))} />
+          {allow("projects", "create") ? (
+            <Button size="small" leadingIcon={RiAddLine} onClick={() => edit(undefined)}>Add task</Button>
+          ) : null}
+        </div>
+      }
+    >
+      {tasks.length === 0 && assignee === "all" && priority === "all" ? (
+        <Empty
+          icon={RiCheckboxLine}
+          title="No tasks yet"
+          description="Add the first task for this project."
+          action={allow("projects", "create") ? <Button leadingIcon={RiAddLine} onClick={() => edit(undefined)}>Add task</Button> : undefined}
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+          {TASK_STATUSES.map((status) => {
+            const col = tasks.filter((t) => t.status === status)
+            const isOver = overCol === status && !!dragId
+            return (
+              <div
+                key={status}
+                onDragOver={(e) => {
+                  if (!canEdit) return
+                  e.preventDefault()
+                  setOverCol(status)
+                }}
+                onDragLeave={() => setOverCol((c) => (c === status ? null : c))}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  const t = allTasks.find((x) => x.id === dragId)
+                  if (t && canEdit) moveTask(t, status)
+                  setDragId(null)
+                  setOverCol(null)
+                }}
+                className={`flex min-h-32 flex-col gap-2 rounded-2xl border border-t-4 border-border-button-default bg-background-secondary-default p-2.5 transition-colors ${COLUMN_TONE[status]} ${isOver ? "bg-background-tertiary-default" : ""}`}
+              >
+                <div className="flex items-center justify-between px-1">
+                  <h3 className="text-body-medium text-text-primary">{status}</h3>
+                  <span className="text-caption-1-medium text-text-secondary tabular-nums">{col.length}</span>
+                </div>
+                {col.length === 0 ? <p className="py-4 text-center text-caption-1-medium text-text-secondary">No tasks</p> : null}
+                {col.map((t) => {
+                  const m = meta.find((x) => x.id === t.id)
+                  const sp = subtaskProgress(m?.subtasks ?? [])
+                  const cc = comments.filter((c) => c.taskId === t.id).length
+                  const overdue = t.dueDate < today && t.status !== ProjectTaskStatus.Completed && t.status !== ProjectTaskStatus.Cancelled
                   return (
-                    <div key={task.id} className="relative">
-                      <div
-                        data-task-id={task.id}
-                        className={cn(
-                          "transition-opacity duration-150",
-                          isDraggedItem && "opacity-15",
-                        )}
-                      >
-                        <ProjectTaskCard
-                          task={task}
-                          onDragStart={(e, id) => handlers.handleDragStart(e, id, task.status)}
-                          onEdit={onEditTask ? (t) => setEditingTask(t) : undefined}
+                    <div
+                      key={t.id}
+                      draggable={canEdit}
+                      onDragStart={() => setDragId(t.id)}
+                      onDragEnd={() => {
+                        setDragId(null)
+                        setOverCol(null)
+                      }}
+                      className={`flex flex-col gap-2 rounded-xl border border-border-button-default bg-background-primary-default p-3 shadow-xs ${dragId === t.id ? "opacity-40" : ""}`}
+                    >
+                      <div className="flex items-start gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setOpenId(t.id)}
+                          className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 text-start outline-none focus-visible:underline"
+                        >
+                          <span className="text-body-medium text-text-primary">{t.title}</span>
+                        </button>
+                        {canEdit ? <RiDraggable className="mt-0.5 hidden size-4 shrink-0 text-foreground-icon-secondary md:block" aria-hidden /> : null}
+                        <RowActions
+                          label={`Actions for ${t.title}`}
+                          actions={[
+                            ...TASK_STATUSES.filter((s) => s !== t.status).map((s) => ({
+                              label: `Move to ${s}`,
+                              icon: RiArrowRightLine,
+                              hidden: !canEdit,
+                              onSelect: () => moveTask(t, s),
+                            })),
+                            { label: "Edit", icon: RiEditLine, hidden: !canEdit, onSelect: () => edit(t) },
+                            { label: "Delete", icon: RiDeleteBin6Line, danger: true, hidden: !allow("projects", "delete"), onSelect: () => setDeleting(t) },
+                          ]}
                         />
                       </div>
-                      {/* Preview between this card and the next */}
-                      {isHovered && dropIndex === idx + 1 && (
-                        <CardPreview task={draggedTask} />
-                      )}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Pill color={priorityColor[t.priority]}>{t.priority}</Pill>
+                        <span className={`text-caption-1-medium ${overdue ? "text-notification-error-foreground" : "text-text-secondary"}`}>
+                          {overdue ? "Overdue " : "Due "}{fmtDate(t.dueDate, "d MMM")}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <Avatar size="xs" initials={initialsOf(t.assignedTo || "?")} />
+                          <span className="truncate text-caption-1-medium text-text-secondary">{t.assignedTo || "Unassigned"}</span>
+                        </span>
+                        <span className="flex shrink-0 items-center gap-2 text-caption-1-medium text-text-secondary">
+                          {sp.total > 0 ? <span className="flex items-center gap-0.5"><RiCheckboxLine className="size-3.5" aria-hidden />{sp.done}/{sp.total}</span> : null}
+                          {cc > 0 ? <span className="flex items-center gap-0.5"><RiChat3Line className="size-3.5" aria-hidden />{cc}</span> : null}
+                          {(m?.dependsOn.length ?? 0) > 0 ? <span className="flex items-center gap-0.5"><RiLinkM className="size-3.5" aria-hidden />{m?.dependsOn.length}</span> : null}
+                        </span>
+                      </div>
                     </div>
                   )
                 })}
-
-                {/* Empty column drop zone */}
-                {columnTasks.length === 0 && isHovered && (
-                  <div className="rounded-xl border-2 border-dashed border-border bg-muted/40 p-4">
-                    <p className="text-center text-xs text-muted-foreground">Drop here</p>
-                  </div>
-                )}
               </div>
-            </div>
-          )
-        })}
-      </div>
-
-      {/* Floating drag preview following cursor */}
-      {draggedTask && mousePos && (
-        <div
-          className="pointer-events-none fixed z-50 -translate-x-1/2 -translate-y-1/2 rotate-2 shadow-2xl"
-          style={{ left: mousePos.x + 12, top: mousePos.y + 8 }}
-        >
-          <div className="w-72">
-            <ProjectTaskCard task={draggedTask} />
-          </div>
+            )
+          })}
         </div>
       )}
-
-      <AddTaskDialog
-        open={showAddDialog}
-        onOpenChange={setShowAddDialog}
-        onAdd={onAddTask}
-        projectId={projectId}
-        workers={workers}
+      <TaskFormDialog project={project} task={formTask} isOpen={formOpen} onOpenChange={setFormOpen} />
+      <TaskDrawer
+        taskId={openId}
+        onClose={() => setOpenId(null)}
+        onEdit={(t) => {
+          setOpenId(null)
+          edit(t)
+        }}
       />
-
-      {editingTask && (
-        <EditTaskDialog
-          task={editingTask}
-          open={!!editingTask}
-          onOpenChange={(open) => { if (!open) setEditingTask(null) }}
-          onSave={(taskId, updates, historyEntry) => {
-            onEditTask?.(taskId, updates, historyEntry)
-            setEditingTask(null)
-          }}
-        />
-      )}
-    </div>
-  )
-}
-
-/** Full card preview at the exact insertion point — shows the dragged card faded */
-function CardPreview({ task }: { task?: ProjectTask }) {
-  if (!task) return null
-  return (
-    <div className="pointer-events-none opacity-50">
-      <ProjectTaskCard task={task} />
-    </div>
+      <ConfirmDelete
+        isOpen={!!deleting}
+        onOpenChange={(o) => !o && setDeleting(null)}
+        subject={deleting ? `task "${deleting.title}"` : "task"}
+        onConfirm={() => {
+          if (deleting) removeWithUndo(useProjectTasks, deleting.id, "Task")
+          setDeleting(null)
+        }}
+      />
+    </SectionCard>
   )
 }

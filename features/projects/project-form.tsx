@@ -1,158 +1,160 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Textarea } from "@/components/ui/textarea"
-import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { WorkType, ProjectStatus } from "@/types"
+import { useRouter } from "next/navigation"
+import { zodResolver } from "@hookform/resolvers/zod"
+import { useForm, useWatch, type Resolver } from "react-hook-form"
+import { z } from "zod"
+import { Button } from "@/components/base/buttons/button"
+import { notifyCreated, notifySaved } from "@/lib/crud"
+import { useClients, useProjects, useSites, useTeams } from "@/lib/store"
+import { AreaF, FormGrid, NumF, SelF, TextF, toOptions } from "@/features/core-kit/fields"
+import { siteCoords } from "@/features/core-kit/geo"
+import { PROJECT_STATUSES, WORK_TYPES } from "@/features/core-kit/status"
+import { Card } from "@/features/core-kit/ui"
+import { LocationPicker } from "@/features/map/location-picker"
+import { ProjectStatus, WorkType } from "@/types"
 import type { Project } from "@/types/projects"
 
-export interface ProjectFormData {
-  name: string
-  workType: WorkType
-  status: ProjectStatus
-  siteName: string
-  location: string
-  budget: number
-  spent: number
-  description: string
-  startDate: string
-  expectedEndDate: string
-  clientExpectations: string
-}
+const schema = z
+  .object({
+    name: z.string().trim().min(3, "Enter a project name"),
+    workType: z.string().min(1, "Select a work type"),
+    status: z.string().min(1),
+    siteId: z.string().min(1, "Select a site"),
+    clientId: z.string(),
+    teamId: z.string(),
+    budget: z.number().min(1, "Enter a budget"),
+    startDate: z.string().min(1, "Pick a start date"),
+    expectedEndDate: z.string().min(1, "Pick an end date"),
+    description: z.string().trim().min(3, "Add a short description"),
+    clientExpectations: z.string().trim(),
+    location: z.string().trim().min(2, "Enter a location"),
+    lat: z.number().min(-90).max(90),
+    lng: z.number().min(-180).max(180),
+  })
+  .refine((v) => v.expectedEndDate >= v.startDate, {
+    path: ["expectedEndDate"],
+    message: "End date must be after the start date",
+  })
+type Values = z.infer<typeof schema>
 
-interface ProjectFormProps {
-  initialData?: Project
-  onSubmit: (data: ProjectFormData) => void
-  submitLabel?: string
-  isSubmitting?: boolean
-}
+export function ProjectForm({ project }: { project?: Project }) {
+  const router = useRouter()
+  const { items: sites } = useSites()
+  const { items: clients } = useClients()
+  const { items: teams } = useTeams()
+  const { items: projects } = useProjects()
+  const { add, update } = useProjects()
 
-export function ProjectForm({ initialData, onSubmit, submitLabel = "Save", isSubmitting }: ProjectFormProps) {
-  const [form, setForm] = useState<ProjectFormData>({
-    name: "",
-    workType: WorkType.Construction,
-    status: ProjectStatus.NotStarted,
-    siteName: "",
-    location: "",
-    budget: 0,
-    spent: 0,
-    description: "",
-    startDate: "",
-    expectedEndDate: "",
-    clientExpectations: "",
+  const form = useForm<Values>({
+    resolver: zodResolver(schema) as Resolver<Values>,
+    defaultValues: {
+      name: project?.name ?? "",
+      workType: project?.workType ?? WorkType.Construction,
+      status: project?.status ?? ProjectStatus.NotStarted,
+      siteId: project?.siteId ?? "",
+      clientId: project?.clientId ?? "",
+      teamId: project?.teamId ?? "",
+      budget: project?.budget ?? 0,
+      startDate: project?.startDate ?? "",
+      expectedEndDate: project?.expectedEndDate ?? "",
+      description: project?.description ?? "",
+      clientExpectations: project?.clientExpectations ?? "",
+      location: project?.location ?? "",
+      lat: project?.lat ?? 1.3521,
+      lng: project?.lng ?? 103.8198,
+    },
+  })
+  const lat = useWatch({ control: form.control, name: "lat" })
+  const lng = useWatch({ control: form.control, name: "lng" })
+
+  const submit = form.handleSubmit((v) => {
+    const site = sites.find((s) => s.id === v.siteId)
+    const team = teams.find((t) => t.id === v.teamId)
+    const data = {
+      ...v,
+      workType: v.workType as WorkType,
+      status: v.status as ProjectStatus,
+      siteName: site?.name ?? "",
+      teamName: team?.name ?? "",
+    }
+    if (project) {
+      update(project.id, data)
+      notifySaved(v.name)
+      router.push(`/projects/${project.id}`)
+    } else {
+      const created = add({ ...data, progress: 0, spent: 0, milestones: [], workerIds: [], activityLogs: [] })
+      notifyCreated(v.name)
+      router.push(`/projects/${created.id}`)
+    }
   })
 
-  useEffect(() => {
-    if (initialData) {
-      setForm({
-        name: initialData.name,
-        workType: initialData.workType,
-        status: initialData.status,
-        siteName: initialData.siteName,
-        location: initialData.location,
-        budget: initialData.budget,
-        spent: initialData.spent,
-        description: initialData.description,
-        startDate: initialData.startDate,
-        expectedEndDate: initialData.expectedEndDate,
-        clientExpectations: initialData.clientExpectations,
-      })
-    }
-  }, [initialData])
-
-  const update = <K extends keyof ProjectFormData>(key: K, value: ProjectFormData[K]) => {
-    setForm((prev) => ({ ...prev, [key]: value }))
-  }
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    onSubmit(form)
-  }
-
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="name">Project Name *</Label>
-          <Input id="name" value={form.name} onChange={(e) => update("name", e.target.value)} required />
+    <form onSubmit={(e) => { e.preventDefault(); void submit() }} noValidate className="flex flex-col gap-4 md:gap-6">
+      <Card className="flex flex-col gap-4 p-4 md:p-6">
+        <h2 className="text-headline-medium text-text-primary">Details</h2>
+        <TextF control={form.control} name="name" label="Project name" isRequired />
+        <FormGrid>
+          <SelF control={form.control} name="workType" label="Work type" options={toOptions(WORK_TYPES)} />
+          <SelF control={form.control} name="status" label="Status" options={toOptions(PROJECT_STATUSES)} />
+          <SelF
+            control={form.control}
+            name="siteId"
+            label="Site"
+            options={sites.map((s) => ({ value: s.id, label: s.name }))}
+          />
+          <SelF
+            control={form.control}
+            name="clientId"
+            label="Client"
+            options={clients.map((c) => ({ value: c.id, label: c.companyName || c.name }))}
+          />
+          <SelF control={form.control} name="teamId" label="Team" options={teams.map((t) => ({ value: t.id, label: t.name }))} />
+          <NumF control={form.control} name="budget" label="Budget (SGD)" currency />
+          <TextF control={form.control} name="startDate" label="Start date" type="date" />
+          <TextF control={form.control} name="expectedEndDate" label="Expected end" type="date" />
+        </FormGrid>
+        <AreaF control={form.control} name="description" label="Description" />
+        <AreaF control={form.control} name="clientExpectations" label="Client expectations" rows={2} />
+      </Card>
+      <Card className="flex flex-col gap-4 p-4 md:p-6">
+        <h2 className="text-headline-medium text-text-primary">Location</h2>
+        <TextF control={form.control} name="location" label="Address / location" />
+        <LocationPicker
+          lat={lat}
+          lng={lng}
+          onChange={(la, ln) => {
+            form.setValue("lat", la, { shouldDirty: true })
+            form.setValue("lng", ln, { shouldDirty: true })
+          }}
+        />
+        <FormGrid>
+          <NumF control={form.control} name="lat" label="Latitude" min={-90} max={90} />
+          <NumF control={form.control} name="lng" label="Longitude" min={-180} max={180} />
+        </FormGrid>
+        <div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="small"
+            onClick={() => {
+              const site = sites.find((s) => s.id === form.getValues("siteId"))
+              const c = site ? siteCoords(site, projects) : undefined
+              if (c) {
+                form.setValue("lat", c.lat)
+                form.setValue("lng", c.lng)
+              }
+            }}
+          >
+            Use the site location
+          </Button>
         </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="workType">Work Type *</Label>
-          <Select value={form.workType} onValueChange={(val) => update("workType", val as WorkType)}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.values(WorkType).map((w) => (
-                <SelectItem key={w} value={w}>{w}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="status">Status *</Label>
-          <Select value={form.status} onValueChange={(val) => val && update("status", val as ProjectStatus)}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {Object.values(ProjectStatus).map((s) => (
-                <SelectItem key={s} value={s}>{s}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="siteName">Site Name *</Label>
-          <Input id="siteName" value={form.siteName} onChange={(e) => update("siteName", e.target.value)} required />
-        </div>
-
-        <div className="space-y-2 lg:col-span-2">
-          <Label htmlFor="location">Location</Label>
-          <Input id="location" value={form.location} onChange={(e) => update("location", e.target.value)} />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="budget">Budget (S$)</Label>
-          <Input id="budget" type="number" min={0} value={form.budget} onChange={(e) => update("budget", Number(e.target.value))} />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="spent">Spent (S$)</Label>
-          <Input id="spent" type="number" min={0} value={form.spent} onChange={(e) => update("spent", Number(e.target.value))} />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="startDate">Start Date</Label>
-          <Input id="startDate" type="date" value={form.startDate} onChange={(e) => update("startDate", e.target.value)} />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor="endDate">Expected End Date</Label>
-          <Input id="endDate" type="date" value={form.expectedEndDate} onChange={(e) => update("expectedEndDate", e.target.value)} />
-        </div>
-
-        <div className="space-y-2 lg:col-span-2">
-          <Label htmlFor="description">Description</Label>
-          <Textarea id="description" rows={3} value={form.description} onChange={(e) => update("description", e.target.value)} />
-        </div>
-
-        <div className="space-y-2 lg:col-span-2">
-          <Label htmlFor="expectations">Client Expectations & Requirements</Label>
-          <Textarea id="expectations" rows={3} value={form.clientExpectations} onChange={(e) => update("clientExpectations", e.target.value)} />
-        </div>
-      </div>
-
-      <div className="flex justify-end gap-3">
-        <Button type="submit" disabled={isSubmitting}>
-          {isSubmitting ? "Saving..." : submitLabel}
+      </Card>
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <Button type="button" variant="secondary" onClick={() => router.back()}>
+          Cancel
         </Button>
+        <Button type="submit">{project ? "Save changes" : "Create project"}</Button>
       </div>
     </form>
   )
