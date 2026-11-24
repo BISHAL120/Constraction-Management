@@ -1,20 +1,20 @@
-import { StatusBadge } from "@/features/shared/status-badge"
+import { Chip, type ChipColor } from "@/components/base/badges/chip"
 import { UserRole } from "@/types"
 
-const roleVariant: Record<UserRole, "success" | "warning" | "danger" | "info" | "neutral" | "default"> = {
-  [UserRole.Owner]: "danger",
-  [UserRole.Admin]: "default",
-  [UserRole.SiteManager]: "info",
-  [UserRole.TeamLead]: "warning",
+const roleColor: Record<UserRole, ChipColor> = {
+  [UserRole.Owner]: "rose",
+  [UserRole.Admin]: "purple",
+  [UserRole.SiteManager]: "blue",
+  [UserRole.TeamLead]: "yellow",
   [UserRole.Worker]: "neutral",
-  [UserRole.Accountant]: "success",
-  [UserRole.Client]: "neutral",
+  [UserRole.Accountant]: "lime",
+  [UserRole.Client]: "cyan",
 }
 
-interface RoleBadgeProps {
-  role: UserRole
-}
-
-export function RoleBadge({ role }: RoleBadgeProps) {
-  return <StatusBadge label={role} variant={roleVariant[role]} />
+export function RoleBadge({ role }: { role: UserRole }) {
+  return (
+    <Chip variant="caption" color={roleColor[role] ?? "neutral"}>
+      {role}
+    </Chip>
+  )
 }

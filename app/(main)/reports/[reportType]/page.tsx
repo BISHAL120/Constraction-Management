@@ -1,16 +1,17 @@
 "use client"
 
+import { Suspense } from "react"
 import { useParams } from "next/navigation"
-import { PageHeader } from "@/features/shared/page-header"
+import { PageShell } from "@/features/organization/kit/page-kit"
 import { ReportViewer } from "@/features/reports/report-viewer"
-import { reportData } from "@/constants/reports"
 
 export default function ReportDetailPage() {
-  const params = useParams()
+  const { reportType } = useParams<{ reportType: string }>()
   return (
-    <div className="flex flex-1 flex-col gap-6 p-6">
-      <PageHeader title={`Report: ${params.reportType}`} description="Detailed report view" />
-      <ReportViewer data={reportData} />
-    </div>
+    <PageShell>
+      <Suspense fallback={null}>
+        <ReportViewer slug={reportType} />
+      </Suspense>
+    </PageShell>
   )
 }
